@@ -1,7 +1,10 @@
+import { AlpineScene } from './alpine';
 import { AuroraScene } from './aurora';
 import { ButterfliesScene } from './butterflies';
 import { DunesScene } from './dunes';
+import { FallsScene } from './falls';
 import { FirefliesScene } from './fireflies';
+import { HarborScene } from './harbor';
 import { JellyfishScene } from './jellyfish';
 import { KoiScene } from './koi';
 import { MantasScene } from './mantas';
@@ -30,6 +33,9 @@ export const SCENES: SceneInfo[] = [
   { id: 'aurora', name: 'Aurora', short: 'Aurora', group: 'Scenery', glyph: '|!|', make: () => new AuroraScene() },
   { id: 'dunes', name: 'Desert Dunes', short: 'Dunes', group: 'Scenery', glyph: '/~\\', make: () => new DunesScene() },
   { id: 'ocean', name: 'Ocean Shore', short: 'Ocean', group: 'Scenery', glyph: '~~~', make: () => new OceanScene() },
+  { id: 'alpine', name: 'Alpine Lake', short: 'Alpine', group: 'Scenery', glyph: '/A\\', make: () => new AlpineScene() },
+  { id: 'falls', name: 'Rainforest Falls', short: 'Falls', group: 'Scenery', glyph: '|:|', make: () => new FallsScene() },
+  { id: 'harbor', name: 'Harbor Village', short: 'Harbor', group: 'Scenery', glyph: '[n]', make: () => new HarborScene() },
   { id: 'koi', name: 'Koi', short: 'Koi', group: 'Animals', glyph: '><>', make: () => new KoiScene() },
   { id: 'butterflies', name: 'Butterflies', short: 'Butterflies', group: 'Animals', glyph: '}i{', make: () => new ButterfliesScene() },
   { id: 'mantas', name: 'Manta Rays', short: 'Mantas', group: 'Animals', glyph: '<V>', make: () => new MantasScene() },
