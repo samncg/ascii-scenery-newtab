@@ -1,7 +1,7 @@
 import type { RGB } from '../core/color';
-import { mixPack } from '../core/color';
-import type { Grid } from '../core/grid';
-import { fbm, hash2, mulberry32, type Rng } from '../core/math';
+import { mixPack, packRGB } from '../core/color';
+import { HAS, type Grid } from '../core/grid';
+import { fbm, hash2, mulberry32, noise2, type Rng } from '../core/math';
 
 const MIRROR: Record<string, string> = {
   '/': '\\', '\\': '/', '(': ')', ')': '(', '[': ']', ']': '[', '{': '}', '}': '{', '<': '>', '>': '<', '`': "'", "'": '`',
@@ -209,3 +209,137 @@ export function seasonOf(month: number): 'spring' | 'summer' | 'autumn' | 'winte
   if (month >= 8 && month <= 10) return 'autumn';
   return 'winter';
 }
+
+/** Color of a vertical gradient (scene stops) at fraction f of the screen. */
+export function gradAt(stops: ReadonlyArray<[number, RGB]>, f: number): RGB {
+  if (f <= stops[0][0]) return stops[0][1];
+  for (let i = 1; i < stops.length; i++) {
+    const [o1, c1] = stops[i];
+    if (f <= o1) {
+      const [o0, c0] = stops[i - 1];
+      const k = (f - o0) / Math.max(1e-4, o1 - o0);
+      return [c0[0] + (c1[0] - c0[0]) * k, c0[1] + (c1[1] - c0[1]) * k, c0[2] + (c1[2] - c0[2]) * k];
+    }
+  }
+  return stops[stops.length - 1][1];
+}
+
+/** Glyphs as they look upside down in a reflection. */
+const FLIP = new Uint16Array(65536);
+for (let i = 0; i < FLIP.length; i++) FLIP[i] = i;
+for (const [a, b] of [
+  ['/', '\\'], ['^', 'v'], ['A', 'V'], ["'", ','], ['.', "'"], ['_', '-'], ['`', ','], ['M', 'W'], ['n', 'u'], ['T', '|'], ['Y', '|'], ['!', 'i'],
+] as const) {
+  FLIP[a.charCodeAt(0)] = b.charCodeAt(0);
+  FLIP[b.charCodeAt(0)] = a.charCodeAt(0);
+}
+FLIP['.'.charCodeAt(0)] = "'".charCodeAt(0);
+FLIP['-'.charCodeAt(0)] = '-'.charCodeAt(0);
+FLIP['T'.charCodeAt(0)] = '|'.charCodeAt(0);
+FLIP['|'.charCodeAt(0)] = '|'.charCodeAt(0);
+
+export interface ReflectOpts {
+  /** First water row; the row above it is mirrored into it. */
+  axis: number;
+  /** Water ends (exclusive) at this row, or per column via `bottom`. */
+  y1: number;
+  bottom?: Int16Array;
+  t: number;
+  /** Ripple strength in cells. */
+  amp: number;
+  /** Water body color the reflection is tinted toward. */
+  tint: RGB;
+  /** Sky gradient, used where nothing was drawn above. */
+  stops: ReadonlyArray<[number, RGB]>;
+  /** Lightness of ripple highlights. */
+  sheen: RGB;
+  seed?: number;
+}
+
+/**
+ * Mirror everything already drawn above the waterline into the water, broken
+ * up by drifting ripples that grow toward the viewer.
+ */
+export function drawReflection(g: Grid, o: ReflectOpts): void {
+  const { cols, rows } = g;
+  const { axis, t, amp, tint, sheen } = o;
+  const seed = o.seed ?? 5;
+  const ch = g.ch;
+  const fgA = g.fg;
+  const bgA = g.bg;
+  const span = Math.max(1, o.y1 - axis);
+  // Read from a snapshot so rows we write never feed back into later rows.
+  const src0 = Math.max(0, axis - span - 2);
+  const n = (axis - src0) * cols;
+  const sCh = ch.slice(src0 * cols, src0 * cols + n);
+  const sFg = fgA.slice(src0 * cols, src0 * cols + n);
+  const sBg = bgA.slice(src0 * cols, src0 * cols + n);
+  for (let y = axis; y < o.y1; y++) {
+    const depth = (y - axis) / span;
+    const sy = Math.max(src0, axis - 1 - (y - axis));
+    const sky = gradAt(o.stops, sy / rows);
+    const k = 0.22 + depth * 0.3;
+    const dim = 0.78 - depth * 0.12;
+    const a = amp * (0.35 + depth * 1.4);
+    const row = (sy - src0) * cols;
+    for (let x = 0; x < cols; x++) {
+      if (o.bottom && y >= o.bottom[x]) continue;
+      const wob = noise2(x * 0.07 + t * 0.12, y * 0.85 - t * 0.55, seed) - 0.5;
+      let sx = Math.round(x + wob * a * 2);
+      if (sx < 0) sx = 0;
+      else if (sx >= cols) sx = cols - 1;
+      const i = row + sx;
+      const b = sBg[i];
+      let r: number, gg: number, bb: number;
+      if (b & HAS) {
+        r = (b >> 16) & 255;
+        gg = (b >> 8) & 255;
+        bb = b & 255;
+      } else {
+        r = sky[0];
+        gg = sky[1];
+        bb = sky[2];
+      }
+      r = (r + (tint[0] - r) * k) * dim;
+      gg = (gg + (tint[1] - gg) * k) * dim;
+      bb = (bb + (tint[2] - bb) * k) * dim;
+      const bgP = packRGB(r, gg, bb);
+      // Wind ripples: thin bright lines catching the sky.
+      const hl = noise2(x * 0.12 - t * 0.1, y * 1.9 + t * 0.08, seed + 3);
+      if (hl > 0.8 - depth * 0.06) {
+        const s = (hl - 0.7) * 2.4;
+        g.put(x, y, hl > 0.82 ? '~' : '-', packRGB(r + (sheen[0] - r) * s, gg + (sheen[1] - gg) * s, bb + (sheen[2] - bb) * s), bgP);
+        continue;
+      }
+      const c = sCh[i];
+      if (c === 32 || c === 0 || Math.abs(wob) * depth > 0.32) {
+        g.blank(x, y, bgP);
+        continue;
+      }
+      const f = sFg[i];
+      const fr = ((f >> 16) & 255) * dim * 0.85;
+      const fg = ((f >> 8) & 255) * dim * 0.85;
+      const fb = (f & 255) * dim * 0.85;
+      g.put(x, y, FLIP[c], packRGB(fr + (tint[0] - fr) * k, fg + (tint[1] - fg) * k, fb + (tint[2] - fb) * k), bgP);
+    }
+  }
+}
+
+/** Expanding ripple ring on water (rain drops, fish jumps). */
+export function drawRing(g: Grid, cx: number, cy: number, r: number, color: number): void {
+  if (r < 0.6) {
+    g.set(cx, cy, 'o', color);
+    return;
+  }
+  const steps = Math.max(8, Math.round(r * 10));
+  for (let s = 0; s < steps; s++) {
+    const a = (s / steps) * Math.PI * 2;
+    const c = Math.cos(a);
+    const x = cx + c * r * 1.7;
+    const y = cy + Math.sin(a) * r * 0.42;
+    g.set(x, y, Math.abs(c) > 0.82 ? (c > 0 ? ')' : '(') : '-', color);
+  }
+}
+
+/** A glyph as it looks upside down (for hand-drawn reflections). */
+export const flipGlyph = (code: number): number => FLIP[code];

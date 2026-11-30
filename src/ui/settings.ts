@@ -14,7 +14,7 @@ export interface QuickLink {
 export type EngineId = 'google' | 'duckduckgo' | 'bing' | 'brave' | 'startpage' | 'kagi' | 'perplexity' | 'chatgpt' | 'claude';
 
 export const SCENE_IDS: readonly SceneId[] = [
-  'tokyo', 'sf', 'silhouette', 'aurora', 'dunes', 'ocean',
+  'tokyo', 'sf', 'silhouette', 'aurora', 'dunes', 'ocean', 'alpine', 'falls', 'harbor',
   'koi', 'butterflies', 'mantas', 'jellyfish', 'whales', 'turtles', 'starlings', 'fireflies',
 ];
 
